@@ -2,7 +2,7 @@
 import * as FileSystem from 'expo-file-system';
 import * as DocumentPicker from 'expo-document-picker';
 
-const API_URL = '192.168.79.128:3000/api';
+import { API_URL } from '../constants/api';
 
 // ========================================
 // GESTION DU STOCKAGE LOCAL

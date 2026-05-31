@@ -1,11 +1,5 @@
-// services/api.js
 import AsyncStorage from '@react-native-async-storage/async-storage';
-
-// Configuration de l'API
-const API_URL = 'http://192.168.1.19:3000/api'; // Changez selon votre configuration
-// Pour Android Emulator: http://10.0.2.2:3000/api
-// Pour iOS Simulator: http://localhost:3000/api
-// Pour appareil physique: http://192.168.1.105:3000/api
+import { API_URL, API_SERVER } from '../constants/api';
 
 // ========================================
 // GESTION DU TOKEN
@@ -13,26 +7,17 @@ const API_URL = 'http://192.168.1.19:3000/api'; // Changez selon votre configura
 const getToken = async () => {
   try {
     return await AsyncStorage.getItem('token');
-  } catch (error) {
-    console.error('Erreur récupération token:', error);
+  } catch {
     return null;
   }
 };
 
 const setToken = async (token) => {
-  try {
-    await AsyncStorage.setItem('token', token);
-  } catch (error) {
-    console.error('Erreur sauvegarde token:', error);
-  }
+  await AsyncStorage.setItem('token', token);
 };
 
 const removeToken = async () => {
-  try {
-    await AsyncStorage.removeItem('token');
-  } catch (error) {
-    console.error('Erreur suppression token:', error);
-  }
+  await AsyncStorage.removeItem('token');
 };
 
 // ========================================
@@ -40,84 +25,55 @@ const removeToken = async () => {
 // ========================================
 const apiRequest = async (endpoint, options = {}) => {
   const token = await getToken();
-  
+
   const config = {
     ...options,
     headers: {
       'Content-Type': 'application/json',
       ...options.headers,
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
   };
 
-  if (token) {
-    config.headers['Authorization'] = `Bearer ${token}`;
+  const response = await fetch(`${API_URL}${endpoint}`, config);
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(data.error || `Erreur serveur (${response.status})`);
   }
 
-  try {
-    console.log(`🔗 API Request: ${API_URL}${endpoint}`);
-    console.log('📋 Config:', { method: config.method || 'GET', headers: config.headers });
-    
-    const response = await fetch(`${API_URL}${endpoint}`, config);
-    
-    console.log(`📊 Response Status: ${response.status} ${response.statusText}`);
-    
-    const data = await response.json();
-    console.log('📄 Response Data:', data);
-
-    if (!response.ok) {
-      console.error(`❌ API Error ${response.status}:`, data);
-      throw new Error(data.error || `Erreur serveur (${response.status})`);
-    }
-
-    return data;
-  } catch (error) {
-    console.error('❌ API Request Failed:', error);
-    console.error('🔍 Endpoint:', endpoint);
-    console.error('🔍 URL:', `${API_URL}${endpoint}`);
-    throw error;
-  }
+  return data;
 };
 
 // ========================================
 // AUTH API
 // ========================================
 export const authAPI = {
-  // Inscription
-  register: async (userData) => {
-    const data = await apiRequest('/auth/register', {
-      method: 'POST',
-      body: JSON.stringify(userData),
-    });
-    return data;
-  },
+  register: (userData) =>
+    apiRequest('/auth/register-patient', { method: 'POST', body: JSON.stringify(userData) }),
 
-  // Connexion
   login: async (email, password) => {
     const data = await apiRequest('/auth/login', {
       method: 'POST',
       body: JSON.stringify({ email, password }),
     });
-    
     if (data.token) {
       await setToken(data.token);
       await AsyncStorage.setItem('user', JSON.stringify(data.user));
     }
-    
     return data;
   },
 
-  // Déconnexion
   logout: async () => {
     await removeToken();
     await AsyncStorage.removeItem('user');
   },
 
-  // Utilisateur connecté
   getCurrentUser: async () => {
     try {
-      const userStr = await AsyncStorage.getItem('user');
-      return userStr ? JSON.parse(userStr) : null;
-    } catch (error) {
+      const str = await AsyncStorage.getItem('user');
+      return str ? JSON.parse(str) : null;
+    } catch {
       return null;
     }
   },
@@ -127,140 +83,89 @@ export const authAPI = {
 // PATIENT API
 // ========================================
 export const patientAPI = {
-
   uploadPhoto: async (formData) => {
-    try {
-      const token = await AsyncStorage.getItem('token');
-      const API_BASE = '192.168.79.128:3000'; // Sans /api
-      
-      console.log('📸 Uploading photo...');
-      
-      const response = await fetch(`${API_BASE}/api/patients/upload-photo`, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${token}`,
-          // Ne pas mettre 'Content-Type' pour FormData, il sera automatiquement défini
-        },
-        body: formData,
-      });
-
-      console.log('📊 Upload Response Status:', response.status);
-      
-      const data = await response.json();
-      console.log('📄 Upload Response Data:', data);
-
-      if (!response.ok) {
-        throw new Error(data.error || 'Erreur lors de l\'upload de la photo');
-      }
-
-      return data;
-    } catch (error) {
-      console.error('❌ Erreur upload photo:', error);
-      throw error;
-    }
-  },
-
-  // Profil
-  getProfile: async () => {
-    return await apiRequest('/patient/profil');
-  },
-
-
-  updateProfile: async (profileData) => {
-    return await apiRequest('/patient/profil', {
-      method: 'PUT',
-      body: JSON.stringify(profileData),
-    });
-  },
-
-  updateField: async (field, value) => {
-    return await apiRequest('/patient/field', {
-      method: 'PATCH',
-      body: JSON.stringify({ field, value }),
-    });
-  },
-
-  // Données médicales
-  getDonneesMedicales: async () => {
-    return await apiRequest('/patient/donnees-medicales');
-  },
-
-  // Allergies
-  getAllergies: async () => {
-    return await apiRequest('/patient/allergies');
-  },
-
-  addAllergie: async (allergie) => {
-    return await apiRequest('/patient/allergies', {
+    const token = await getToken();
+    const response = await fetch(`${API_SERVER}/api/patient/upload-photo`, {
       method: 'POST',
-      body: JSON.stringify(allergie),
+      headers: { Authorization: `Bearer ${token}` },
+      body: formData,
     });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Erreur lors de l'upload de la photo");
+    return data;
   },
 
-  // Vaccins
-  getVaccins: async () => {
-    return await apiRequest('/patient/vaccins');
-  },
+  getProfile: () => apiRequest('/patient/profil'),
+  updateProfile: (profileData) =>
+    apiRequest('/patient/profil', { method: 'PUT', body: JSON.stringify(profileData) }),
+  updateField: (field, value) =>
+    apiRequest('/patient/field', { method: 'PATCH', body: JSON.stringify({ field, value }) }),
 
-  addVaccin: async (vaccin) => {
-    return await apiRequest('/patient/vaccins', {
-      method: 'POST',
-      body: JSON.stringify(vaccin),
-    });
-  },
+  getDonneesMedicales: () => apiRequest('/patient/donnees-medicales'),
 
-  // Consultations
-  getConsultations: async () => {
-    return await apiRequest('/patient/consultations');
-  },
+  getAllergies: () => apiRequest('/patient/allergies'),
+  addAllergie: (allergie) =>
+    apiRequest('/patient/allergies', { method: 'POST', body: JSON.stringify(allergie) }),
 
-  addConsultation: async (consultation) => {
-    return await apiRequest('/patient/consultations', {
-      method: 'POST',
-      body: JSON.stringify(consultation),
-    });
-  },
+  getVaccins: () => apiRequest('/patient/vaccins'),
+  addVaccin: (vaccin) =>
+    apiRequest('/patient/vaccins', { method: 'POST', body: JSON.stringify(vaccin) }),
 
-  // Ordonnances
-  getOrdonnances: async () => {
-    return await apiRequest('/patient/ordonnances');
-  },
+  getConsultations: () => apiRequest('/patient/consultations'),
+  addConsultation: (consultation) =>
+    apiRequest('/patient/consultations', { method: 'POST', body: JSON.stringify(consultation) }),
 
-  // Médicaments en cours
-  getMedicaments: async () => {
-    return await apiRequest('/patient/medicaments');
-  },
+  getOrdonnances: () => apiRequest('/patient/ordonnances'),
 
-  // Opérations
-  getOperations: async () => {
-    return await apiRequest('/patient/operations');
-  },
+  getMedicaments: () => apiRequest('/patient/medicaments'),
 
-  // Contacts d'urgence
-  getContactsUrgence: async () => {
-    return await apiRequest('/patient/contacts-urgence');
-  },
+  getOperations: () => apiRequest('/patient/operations'),
 
-  // Assurances
-  getAssurances: async () => {
-    return await apiRequest('/patient/assurances');
-  },
+  getContactsUrgence: () => apiRequest('/patient/contacts-urgence'),
 
-  // Carnet complet
-  getCarnetComplet: async () => {
-    return await apiRequest('/patient/carnet-complet');
-  },
+  getAssurances: () => apiRequest('/patient/assurances'),
 
-  // Recherche
-  search: async (query) => {
-    return await apiRequest(`/patient/search?query=${encodeURIComponent(query)}`);
-  },
+  getCarnetComplet: () => apiRequest('/patient/carnet-complet'),
+
+  search: (query) => apiRequest(`/patient/search?query=${encodeURIComponent(query)}`),
 };
 
 // ========================================
-// EXPORT PAR DÉFAUT
+// DOCUMENT API
 // ========================================
-export default {
-  auth: authAPI,
-  patient: patientAPI,
+export const documentAPI = {
+
+  getPatientDocuments: (patientId) =>
+    apiRequest(`/documents/patient/${patientId}`),
+
+  uploadDocument: async (patientId, type, sousType, nom, fileUri, mimeType, fileSize) => {
+    const token = await getToken();
+    const ext = fileUri.split('.').pop();
+
+    const formData = new FormData();
+    formData.append('file', {
+      uri: fileUri,
+      name: `${type}_${sousType}_${Date.now()}.${ext}`,
+      type: mimeType || `image/${ext}`,
+    });
+    formData.append('patient_id', String(patientId));
+    formData.append('type', type);
+    formData.append('sous_type', sousType);
+    formData.append('nom', nom);
+    if (fileSize) formData.append('taille_fichier', String(fileSize));
+
+    const response = await fetch(`${API_URL}/documents/upload`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: formData,
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Erreur upload');
+    return data;
+  },
+
+  deleteDocument: (documentId) =>
+    apiRequest(`/documents/${documentId}`, { method: 'DELETE' }),
 };
+
+export default { auth: authAPI, patient: patientAPI, document: documentAPI };

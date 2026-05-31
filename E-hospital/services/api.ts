@@ -1,4 +1,5 @@
-export const BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'http://192.168.1.19:3000';
+import { SERVER_URL } from '../config';
+export const BASE_URL = SERVER_URL;
 
 type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 

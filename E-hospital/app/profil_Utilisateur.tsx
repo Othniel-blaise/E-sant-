@@ -10,33 +10,16 @@ import {
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
-import { getUser } from '../services/session';
+import { useRouter } from 'expo-router';
+import { getUser, clearAuth } from '../services/session';
 
 export default function ProfilUtilisateur() {
+  const router = useRouter();
   const user = getUser();
-  const activitesRecentes = [
-    {
-      id: 1,
-      type: 'Consultation dossier',
-      dossier: 'HC-1345',
-      heure: '10:30'
-    },
-    {
-      id: 2,
-      type: 'Modification dossier',
-      dossier: 'HC-1345',
-      heure: '10:35'
-    },
-    {
-      id: 3,
-      type: 'Connexion',
-      date: '2023-10-26',
-      heure: '09:00'
-    }
-  ];
 
-  const handleDeconnexion = () => {
-    console.log('Déconnexion sécurisée');
+  const handleDeconnexion = async () => {
+    await clearAuth();
+    router.replace('/auth/H_Login');
   };
 
   return (
@@ -115,32 +98,14 @@ export default function ProfilUtilisateur() {
             </View>
           </View>
 
-          {/* Activité Récente */}
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>ACTIVITÉ RÉCENTE</Text>
-            <View style={styles.activityContainer}>
-              {activitesRecentes.map((activite) => (
-                <View key={activite.id} style={styles.activityRow}>
-                  <View style={styles.activityDot} />
-                  <Text style={styles.activityText}>
-                    {activite.type}
-                    {activite.dossier && ` : ${activite.dossier}`}
-                    {activite.date && ` : ${activite.date}`}
-                    {` (${activite.heure})`}
-                  </Text>
-                </View>
-              ))}
-            </View>
-          </View>
-
           {/* Bouton Déconnexion */}
-          <TouchableOpacity 
+          <TouchableOpacity
             style={styles.deconnexionButton}
             onPress={handleDeconnexion}
             activeOpacity={0.9}
           >
             <Ionicons name="lock-closed" size={24} color="#ffffff" />
-            <Text style={styles.deconnexionText}>DÉCONNXION SÉCURISÉE</Text>
+            <Text style={styles.deconnexionText}>DÉCONNEXION SÉCURISÉE</Text>
           </TouchableOpacity>
 
           {/* Indicateur de swipe */}

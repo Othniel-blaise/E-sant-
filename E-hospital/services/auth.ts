@@ -1,4 +1,5 @@
 import { request } from './api';
+import { setAuth } from './session';
 
 type LoginResponse = {
   message: string;
@@ -17,7 +18,7 @@ type LoginResponse = {
 };
 
 export async function login(email: string, password: string) {
-  return request<LoginResponse>('/api/auth/login', 'POST', { email, password });
+  const data = await request<LoginResponse>('/api/auth/login', 'POST', { email, password });
+  await setAuth(data.token, data.user);
+  return data;
 }
-
-

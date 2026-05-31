@@ -19,6 +19,25 @@ import * as ImagePicker from 'expo-image-picker';
 import { authAPI, patientAPI } from '../services/api';
 import { API_URLS } from '../constants/api';
 
+// Champs ENUM → options sélectionnables dans le modal
+const FIELD_OPTIONS: Record<string, string[]> = {
+  civilite:       ['Monsieur', 'Madame', 'Mademoiselle'],
+  sexe:           ['Masculin', 'Feminin'],
+  groupe_sanguin: ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'],
+};
+
+const FIELD_LABELS: Record<string, string> = {
+  civilite:       'Civilité',
+  date_naissance: 'Date de naissance (AAAA-MM-JJ)',
+  sexe:           'Sexe',
+  telephone:      'Téléphone',
+  ville:          'Ville',
+  adresse:        'Adresse',
+  groupe_sanguin: 'Groupe sanguin',
+  poids:          'Poids (kg)',
+  taille:         'Taille (cm)',
+};
+
 interface PatientData {
   id?: number;
   nom: string;
@@ -55,20 +74,7 @@ export default function CarnetScreen() {
         const currentUser = await authAPI.getCurrentUser();
         const profile = await patientAPI.getProfile();
         
-        // Charger la photo de profil
-        let photoData = null;
-        try {
-          photoData = await patientAPI.getPhoto();
-          console.log('📸 Photo récupérée:', photoData);
-        } catch (photoError) {
-          console.log('⚠️ Aucune photo trouvée ou erreur:', photoError);
-        }
-        
-        const mergedData = { 
-          ...currentUser, 
-          ...profile,
-          ...(photoData?.photo && { photo: photoData.photo })
-        };
+        const mergedData = { ...currentUser, ...profile };
         console.log('✅ Données patient récupérées:', mergedData);
         setPatientData(mergedData);
       } catch (error) {
@@ -171,16 +177,12 @@ export default function CarnetScreen() {
         type: `image/${fileType}`,
       } as any);
 
-      // Appeler l'API pour uploader la photo
       const response = await patientAPI.uploadPhoto(formData);
-      
-  
-      // Recharger les données du profil pour s'assurer de la cohérence
-      const updatedProfile = await patientAPI.getProfile();
-      const currentUser = await authAPI.getCurrentUser();
-      const mergedData = { ...currentUser, ...updatedProfile };
-      
-      setPatientData(mergedData);
+
+      // Mise à jour immédiate depuis la réponse (pas de re-fetch)
+      if (response?.photo) {
+        setPatientData(prev => prev ? { ...prev, photo: response.photo } : prev);
+      }
       Alert.alert('Succès', 'Photo mise à jour avec succès');
     } catch (error) {
       console.error('Erreur upload photo:', error);
@@ -334,13 +336,13 @@ export default function CarnetScreen() {
             {/* Photo et nom */}
             <View style={styles.profileSection}>
               <View style={styles.avatarContainer}>
-                <Image 
-                  source={{ 
-                     uri: patientData.photo 
-                      ? `${API_URLS.SERVER}${patientData.photo}`
-                       : 'https://i.pravatar.cc/150?img=12'
-                  }} 
-                  style={styles.avatar} 
+                <Image
+                  source={{
+                    uri: patientData.photo
+                      ? `${API_URLS.BASE}${patientData.photo}?t=${Date.now()}`
+                      : 'https://i.pravatar.cc/150?img=12',
+                  }}
+                  style={styles.avatar}
                 />
                 <TouchableOpacity 
                   style={styles.cameraButton}
@@ -384,7 +386,9 @@ export default function CarnetScreen() {
                 </View>
                 <View style={styles.infoRight}>
                   <Text style={styles.infoValue}>
-                    {new Date(patientData.date_naissance).toLocaleDateString('fr-FR')}
+                    {patientData.date_naissance
+                      ? new Date(patientData.date_naissance).toLocaleDateString('fr-FR')
+                      : 'Non renseigné'}
                   </Text>
                   <TouchableOpacity 
                     style={styles.editIconButton}
@@ -538,7 +542,7 @@ export default function CarnetScreen() {
         </View>
       </ScrollView>
 
-      {/* Modal de modification */}
+      {/* Modal de modification d'un champ */}
       <Modal
         visible={editModalVisible}
         transparent={true}
@@ -547,27 +551,47 @@ export default function CarnetScreen() {
       >
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>Modifier {editingField}</Text>
-            
-            <TextInput
-              style={styles.modalInput}
-              value={editValue}
-              onChangeText={setEditValue}
-              placeholder={`Nouveau ${editingField}`}
-              autoFocus={true}
-            />
-            
+            <Text style={styles.modalTitle}>
+              {FIELD_LABELS[editingField] || editingField}
+            </Text>
+
+            {/* Sélection par options pour les champs ENUM */}
+            {FIELD_OPTIONS[editingField] ? (
+              <View style={styles.optionsContainer}>
+                {FIELD_OPTIONS[editingField].map((opt) => (
+                  <TouchableOpacity
+                    key={opt}
+                    style={[styles.optionChip, editValue === opt && styles.optionChipSelected]}
+                    onPress={() => setEditValue(opt)}
+                  >
+                    <Text style={[styles.optionChipText, editValue === opt && styles.optionChipTextSelected]}>
+                      {opt}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            ) : (
+              /* Champ texte libre pour les autres */
+              <TextInput
+                style={styles.modalInput}
+                value={editValue}
+                onChangeText={setEditValue}
+                placeholder={FIELD_LABELS[editingField] || editingField}
+                keyboardType={['poids', 'taille'].includes(editingField) ? 'numeric' : 'default'}
+                autoFocus
+              />
+            )}
+
             <View style={styles.modalButtons}>
-              <TouchableOpacity 
+              <TouchableOpacity
                 style={[styles.modalButton, styles.cancelButton]}
                 onPress={() => setEditModalVisible(false)}
               >
                 <Text style={styles.cancelButtonText}>Annuler</Text>
               </TouchableOpacity>
-              
-              <TouchableOpacity 
+              <TouchableOpacity
                 style={[styles.modalButton, styles.saveButton]}
-                onPress={handleSaveFullForm}
+                onPress={handleSaveField}
               >
                 <Text style={styles.saveButtonText}>Sauvegarder</Text>
               </TouchableOpacity>
@@ -851,5 +875,30 @@ const styles = StyleSheet.create({
     fontSize: 16,
     backgroundColor: '#F8F9FA',
     color: '#2C3E50',
+  },
+  optionsContainer: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+    marginBottom: 20,
+  },
+  optionChip: {
+    borderRadius: 20,
+    borderWidth: 1.5,
+    borderColor: '#CBD5E0',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
+  optionChipSelected: {
+    backgroundColor: '#17A2B8',
+    borderColor: '#17A2B8',
+  },
+  optionChipText: {
+    fontSize: 15,
+    color: '#4A5568',
+  },
+  optionChipTextSelected: {
+    color: '#FFFFFF',
+    fontWeight: '600',
   },
 });

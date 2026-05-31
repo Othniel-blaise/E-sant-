@@ -125,7 +125,7 @@ export default function CniViewScreen() {
       const testResponse = await fetch('https://picsum.photos/300/200');
       console.log('✅ Connectivité OK:', testResponse.status);
       
-      const docs = await documentAPI.getPatientDocuments(patientId);
+      const docs = await documentAPI.getPatientDocuments(patientId as number);
       console.log('📄 Documents récupérés:', docs);
       setDocuments(docs);
     } catch (error) {
@@ -202,39 +202,28 @@ export default function CniViewScreen() {
     try {
       setUploading(true);
 
-      // Créer FormData
-      const formData = new FormData();
-      
-      // Extraire le nom du fichier et le type
-      const uriParts = selectedImageUri.split('.');
-      const fileType = uriParts[uriParts.length - 1];
-      
-      formData.append('file', {
-        uri: selectedImageUri,
-        name: `${documentType}_${subType}_${Date.now()}.${fileType}`,
-        type: `image/${fileType}`,
-      } as any);
+      const docLabel = documentTypes.find(dt => dt.value === documentType)?.label ?? documentType;
+      const subLabel = subTypes[documentType as keyof typeof subTypes]?.find(st => st.value === subType)?.label ?? subType;
+      const nom = `${docLabel} - ${subLabel}`;
+      const ext = selectedImageUri.split('.').pop() ?? 'jpg';
 
-      // Ajouter les métadonnées
-      formData.append('type', documentType);
-      formData.append('sous_type', subType);
-      formData.append('nom', `${documentTypes.find(dt => dt.value === documentType)?.label} - ${subTypes[documentType as keyof typeof subTypes]?.find(st => st.value === subType)?.label}`);
+      await documentAPI.uploadDocument(
+        patientId,
+        documentType,
+        subType,
+        nom,
+        selectedImageUri,
+        `image/${ext}`,
+        undefined,
+      );
 
-      // Upload
-      const response = await documentAPI.uploadFile(formData);
-      
       Alert.alert('Succès', 'Document uploadé avec succès');
-      
-      // Recharger la liste
       await loadDocuments();
-      
-      // Reset
       setSelectedImageUri(null);
       setModalVisible(false);
-      
     } catch (error) {
       console.error('Erreur upload document:', error);
-      Alert.alert('Erreur', 'Impossible d\'uploader le document');
+      Alert.alert('Erreur', "Impossible d'uploader le document");
     } finally {
       setUploading(false);
     }
@@ -290,88 +279,16 @@ export default function CniViewScreen() {
     return documents.filter(doc => doc.type === type);
   };
 
-  const resolveImageUrl = (rawPath?: string) => {
-    if (!rawPath) {
-      console.log('⚠️ Chemin d\'image vide');
-      return 'https://via.placeholder.com/400x200/FF6B6B/FFFFFF?text=Image+Manquante';
-    }
-    
-    console.log('🔍 Chemin brut:', rawPath);
-    console.log('🌐 URL de base:', API_URLS.SERVER);
-    console.log('📏 Longueur du chemin:', rawPath.length);
-    
-    // Vérifier si le chemin semble tronqué (se termine par des caractères incomplets)
-    const isTruncated = rawPath.length > 0 && !rawPath.match(/\.(jpg|jpeg|png|gif|pdf)$/i);
-    if (isTruncated) {
-      console.warn('⚠️ Chemin potentiellement tronqué détecté:', rawPath);
-    }
-    
-    if (rawPath.startsWith('http://') || rawPath.startsWith('https://')) {
-      console.log('✅ URL complète détectée:', rawPath);
-      return rawPath;
-    }
-    
-    // Normaliser le chemin
-    let normalized = rawPath;
-    if (!normalized.startsWith('/')) {
-      normalized = `/${normalized}`;
-    }
-    
-    // S'assurer que le chemin commence par /uploads/document/
-    if (!normalized.startsWith('/uploads/document/')) {
-      console.warn('⚠️ Chemin ne commence pas par /uploads/document/, reconstruction...');
-      // Essayer de reconstruire le chemin à partir du nom de fichier
-      const fileName = rawPath.split('/').pop() || rawPath;
-      normalized = `/uploads/document/${fileName}`;
-      console.log('🔧 Chemin reconstruit:', normalized);
-    }
-    
-    const fullUrl = `${API_URLS.SERVER}${normalized}`;
-    console.log('🔗 URL finale construite:', fullUrl);
-    
-    return fullUrl;
-  };
-
-  const testImageUrl = async (url: string) => {
-    try {
-      const response = await fetch(url, { method: 'HEAD' });
-      console.log('🧪 Test URL:', url, 'Status:', response.status);
-      return response.ok;
-    } catch (error) {
-      console.error('❌ Erreur test URL:', url, error);
-      return false;
-    }
-  };
-
-  const getImageDimensions = () => {
-    const cardPadding = 40; // 20px de chaque côté
-    const currentWidth = orientation.width;
-    const currentHeight = orientation.height;
-    const imageWidth = currentWidth - cardPadding;
-    
-    // Ajuster la hauteur selon l'orientation et le type d'écran
-    let imageHeight;
-    if (currentWidth > currentHeight) {
-      // Mode paysage
-      imageHeight = Math.min(imageWidth * 0.4, 200);
-    } else {
-      // Mode portrait
-      imageHeight = Math.min(imageWidth * 0.6, 250);
-    }
-    
-    console.log('📱 Dimensions écran actuelles:', { width: currentWidth, height: currentHeight });
-    console.log('🖼️ Dimensions image calculées:', { width: imageWidth, height: imageHeight });
-    
-    return {
-      width: imageWidth,
-      height: imageHeight,
-    };
+  const resolveImageUrl = (rawPath?: string): string => {
+    if (!rawPath) return 'https://via.placeholder.com/400x200/CCCCCC/999999?text=Document';
+    if (rawPath.startsWith('http')) return rawPath;
+    const p = rawPath.startsWith('/') ? rawPath : `/${rawPath}`;
+    return `${API_URLS.BASE}${p}`;
   };
 
   const renderDocumentCard = (type: string, title: string, icon: string) => {
     const typeDocuments = getDocumentsByType(type);
     const maxImages = 2;
-    const imageDimensions = getImageDimensions();
     
     return (
       <View key={type} style={styles.documentCard}>
@@ -403,10 +320,8 @@ export default function CniViewScreen() {
 
         <View style={styles.imagesGrid}>
           {/* Images existantes */}
-          {typeDocuments.map((doc, index) => {
+          {typeDocuments.map((doc) => {
             const imageUrl = resolveImageUrl(doc.image || (doc as any).fichier);
-            console.log('🖼️ Affichage image:', imageUrl);
-            console.log('📄 Document complet:', doc);
             
             return (
               <View key={doc.id} style={styles.imageCard}>
@@ -420,30 +335,14 @@ export default function CniViewScreen() {
                     source={{ uri: imageUrl }}
                     style={styles.gridImage}
                     resizeMode="cover"
-                    onError={(error) => {
-                      console.error('❌ Erreur chargement image:', error.nativeEvent.error);
-                      console.error('❌ URL qui a échoué:', imageUrl);
-                      setLoadingImages(prev => {
-                        const newSet = new Set(prev);
-                        newSet.delete(doc.id);
-                        return newSet;
-                      });
-                      testImageUrl(imageUrl);
+                    onError={() => {
+                      setLoadingImages(prev => { const s = new Set(prev); s.delete(doc.id); return s; });
                     }}
                     onLoad={() => {
-                      console.log('✅ Image chargée avec succès:', imageUrl);
-                      setLoadingImages(prev => {
-                        const newSet = new Set(prev);
-                        newSet.delete(doc.id);
-                        return newSet;
-                      });
+                      setLoadingImages(prev => { const s = new Set(prev); s.delete(doc.id); return s; });
                     }}
                     onLoadStart={() => {
-                      console.log('🔄 Début du chargement:', imageUrl);
                       setLoadingImages(prev => new Set(prev).add(doc.id));
-                    }}
-                    onLoadEnd={() => {
-                      console.log('🏁 Fin du chargement:', imageUrl);
                     }}
                   />
                   
@@ -519,32 +418,9 @@ export default function CniViewScreen() {
           <Ionicons name="arrow-back" size={24} color="#FFFFFF" />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Mes Documents</Text>
-        <View style={styles.headerActions}>
-          <TouchableOpacity onPress={loadDocuments} style={styles.refreshButton}>
-            <Ionicons name="refresh" size={24} color="#FFFFFF" />
-          </TouchableOpacity>
-          <TouchableOpacity 
-            onPress={async () => {
-              if (documents.length > 0) {
-                const testUrl = resolveImageUrl(documents[0].image || (documents[0] as any).fichier);
-                console.log('🧪 Test URL:', testUrl);
-                
-                // Tester la connectivité
-                const isAccessible = await testImageUrl(testUrl);
-                
-                Alert.alert(
-                  'Test URL', 
-                  `URL: ${testUrl}\n\nAccessible: ${isAccessible ? '✅ Oui' : '❌ Non'}\n\nLongueur: ${testUrl.length} caractères`
-                );
-              } else {
-                Alert.alert('Aucun document', 'Aucun document à tester');
-              }
-            }} 
-            style={styles.testButton}
-          >
-            <Ionicons name="bug" size={20} color="#FFFFFF" />
-          </TouchableOpacity>
-        </View>
+        <TouchableOpacity onPress={loadDocuments} style={styles.refreshButton}>
+          <Ionicons name="refresh" size={24} color="#FFFFFF" />
+        </TouchableOpacity>
       </View>
 
       <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
@@ -555,28 +431,7 @@ export default function CniViewScreen() {
           </View>
         ) : (
           <>
-            {documents.length > 0 && (
-              <View style={styles.debugInfo}>
-                <Text style={styles.debugText}>
-                  📄 {documents.length} document(s) chargé(s) de la base de données
-                </Text>
-                <Text style={styles.debugText}>
-                  🔗 URL de base: {API_URLS.SERVER}
-                </Text>
-                <Text style={styles.debugText}>
-                  📱 Écran: {orientation.width}x{orientation.height} ({orientation.width > orientation.height ? 'Paysage' : 'Portrait'})
-                </Text>
-                <Text style={styles.debugText}>
-                  🖼️ Images: {getImageDimensions().width}x{getImageDimensions().height}px
-                </Text>
-                {documents.slice(0, 2).map((doc, idx) => (
-                  <Text key={idx} style={styles.debugText}>
-                    📁 Doc {idx + 1}: {doc.type} - {doc.image}
-                  </Text>
-                ))}
-              </View>
-            )}
-            {documentTypes.map(docType => 
+            {documentTypes.map(docType =>
               renderDocumentCard(
                 docType.value, 
                 docType.label, 
@@ -697,9 +552,7 @@ export default function CniViewScreen() {
                 source={{ uri: selectedImageUrl }}
                 style={styles.fullScreenImage}
                 resizeMode="contain"
-                onError={(error) => {
-                  console.error('❌ Erreur chargement image plein écran:', error.nativeEvent.error);
-                }}
+                onError={() => {}}
               />
               
               <View style={styles.imageViewerActions}>
@@ -755,15 +608,7 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: 'bold',
   },
-  headerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
   refreshButton: {
-    padding: 5,
-    marginRight: 10,
-  },
-  testButton: {
     padding: 5,
   },
   content: {
@@ -780,19 +625,6 @@ const styles = StyleSheet.create({
     marginTop: 10,
     fontSize: 16,
     color: '#666',
-  },
-  debugInfo: {
-    backgroundColor: '#E8F5E8',
-    padding: 10,
-    borderRadius: 8,
-    marginBottom: 15,
-    borderLeftWidth: 4,
-    borderLeftColor: '#4CAF50',
-  },
-  debugText: {
-    fontSize: 14,
-    color: '#2E7D32',
-    fontWeight: '500',
   },
   documentCard: {
     backgroundColor: '#FFFFFF',

@@ -1,38 +1,66 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  TouchableOpacity,
-  StatusBar,
+  ActivityIndicator,
+  RefreshControl,
   SafeAreaView,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
+import { request } from '../services/api';
+import { getToken } from '../services/session';
+
+type PatientRecent = {
+  id: number;
+  nom: string;
+  prenom: string;
+  service: string | null;
+  derniere_consultation: string;
+};
+
+type Stats = {
+  patients_jour: number;
+  alertes_medicales: number;
+  patients_recents: PatientRecent[];
+};
 
 export default function HopitalDashboard() {
   const router = useRouter();
-  const [patientsJour] = useState(45);
-  const [alertesMedicales] = useState(3);
-  
-  const patientsRecents = [
-    {
-      id: 1,
-      nom: 'Dupont Jean',
-      service: 'Suceres',
-      tatuex: '6 5',
-      chambre: '2'
-    },
-    {
-      id: 2,
-      nom: 'Martin Sophie',
-      service: 'Lefebure Pierre',
-      tatuex: '6 4',
-      chambre: '2'
+  const [stats, setStats] = useState<Stats | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const fetchStats = useCallback(async () => {
+    try {
+      const token = getToken();
+      if (!token) {
+        router.replace('/auth/H_Login');
+        return;
+      }
+      const data = await request<Stats>('/api/hopital/stats', 'GET', undefined, token);
+      setStats(data);
+      setError(null);
+    } catch (e: any) {
+      setError(e?.message || 'Erreur de chargement');
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
     }
-  ];
+  }, []);
+
+  useEffect(() => { fetchStats(); }, [fetchStats]);
+
+  const onRefresh = useCallback(() => {
+    setRefreshing(true);
+    fetchStats();
+  }, [fetchStats]);
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -43,10 +71,17 @@ export default function HopitalDashboard() {
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
       >
-        <ScrollView 
+        <ScrollView
           style={styles.scrollView}
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              tintColor="#ffffff"
+            />
+          }
         >
           {/* Header */}
           <View style={styles.header}>
@@ -60,7 +95,7 @@ export default function HopitalDashboard() {
             </View>
             <Text style={styles.title}>HÔPITAL CONNECTÉ</Text>
             <Text style={styles.subtitle}>TABLEAU DE BORD</Text>
-            <TouchableOpacity 
+            <TouchableOpacity
               style={styles.settingsButton}
               activeOpacity={0.8}
               onPress={() => router.push('/profil_Utilisateur')}
@@ -69,47 +104,88 @@ export default function HopitalDashboard() {
             </TouchableOpacity>
           </View>
 
+          {/* Chargement */}
+          {loading && (
+            <View style={styles.loadingContainer}>
+              <ActivityIndicator size="large" color="#ffffff" />
+              <Text style={styles.loadingText}>Chargement...</Text>
+            </View>
+          )}
+
+          {/* Erreur */}
+          {error && !loading && (
+            <View style={styles.errorContainer}>
+              <Text style={styles.errorText}>{error}</Text>
+              <TouchableOpacity onPress={fetchStats} style={styles.retryButton}>
+                <Text style={styles.retryText}>Réessayer</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
           {/* Stats Cards */}
-          <View style={styles.statsContainer}>
-            <View style={styles.statCard}>
-              <Text style={styles.statLabel}>PATIENTS DU JOUR</Text>
-              <Text style={styles.statNumber}>{patientsJour}</Text>
-              <Text style={styles.statStatus}>Exem anaue</Text>
-            </View>
-
-            <View style={styles.statCard}>
-              <Text style={styles.statLabel}>ALERTES MÉDICALES</Text>
-              <Text style={styles.statNumber}>{alertesMedicales}</Text>
-              <Text style={styles.statStatus}>Exem anaue</Text>
-            </View>
-          </View>
-
-          {/* Patients Récents */}
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>PATIENTS RÉCENTS</Text>
-            
-            {patientsRecents.map((patient) => (
-              <View key={patient.id} style={styles.patientCard}>
-                <View style={styles.patientLeft}>
-                  <View style={styles.avatar}>
-                    <Ionicons name="person" size={24} color="#9ca3af" />
-                  </View>
-                  <View style={styles.patientInfo}>
-                    <Text style={styles.patientName}>{patient.nom}</Text>
-                    <Text style={styles.patientService}>{patient.service}</Text>
-                  </View>
+          {stats && (
+            <>
+              <View style={styles.statsContainer}>
+                <View style={styles.statCard}>
+                  <Text style={styles.statLabel}>PATIENTS DU JOUR</Text>
+                  <Text style={styles.statNumber}>{stats.patients_jour}</Text>
+                  <Text style={styles.statStatus}>Aujourd'hui</Text>
                 </View>
-                <View style={styles.patientRight}>
-                  <Text style={styles.patientTatuex}>Tatuex {patient.tatuex}</Text>
-                  <Text style={styles.patientChambre}>{patient.chambre}</Text>
+                <View style={styles.statCard}>
+                  <Text style={styles.statLabel}>ORDONNANCES ACTIVES</Text>
+                  <Text style={[styles.statNumber, stats.alertes_medicales > 0 && styles.statNumberAlert]}>
+                    {stats.alertes_medicales}
+                  </Text>
+                  <Text style={styles.statStatus}>En cours</Text>
                 </View>
               </View>
-            ))}
-          </View>
+
+              {/* Patients Récents */}
+              <View style={styles.section}>
+                <Text style={styles.sectionTitle}>PATIENTS RÉCENTS</Text>
+                {stats.patients_recents.length === 0 ? (
+                  <Text style={styles.emptyText}>Aucune consultation aujourd'hui</Text>
+                ) : (
+                  stats.patients_recents.map((patient) => (
+                    <TouchableOpacity
+                      key={patient.id}
+                      style={styles.patientCard}
+                      onPress={() =>
+                        router.push({
+                          pathname: '/dossier-patient',
+                          params: { patientId: String(patient.id) },
+                        })
+                      }
+                    >
+                      <View style={styles.patientLeft}>
+                        <View style={styles.avatar}>
+                          <Ionicons name="person" size={24} color="#9ca3af" />
+                        </View>
+                        <View style={styles.patientInfo}>
+                          <Text style={styles.patientName}>
+                            {patient.prenom} {patient.nom}
+                          </Text>
+                          <Text style={styles.patientService}>
+                            {patient.service || 'Consultation générale'}
+                          </Text>
+                        </View>
+                      </View>
+                      <View style={styles.patientRight}>
+                        <Text style={styles.patientDate}>
+                          {new Date(patient.derniere_consultation).toLocaleDateString('fr-FR')}
+                        </Text>
+                        <Ionicons name="chevron-forward" size={16} color="#9ca3af" />
+                      </View>
+                    </TouchableOpacity>
+                  ))
+                )}
+              </View>
+            </>
+          )}
 
           {/* Action Buttons */}
           <View style={styles.actionsContainer}>
-            <TouchableOpacity 
+            <TouchableOpacity
               style={styles.actionButton}
               activeOpacity={0.8}
               onPress={() => router.push('/scanner-qr-code-hopital')}
@@ -118,34 +194,13 @@ export default function HopitalDashboard() {
               <Text style={styles.actionButtonText}>SCANNER UN QR CODE</Text>
             </TouchableOpacity>
 
-            <TouchableOpacity 
+            <TouchableOpacity
               style={styles.actionButton}
               activeOpacity={0.8}
+              onPress={() => router.push('/scanner-qr-code-hopital')}
             >
               <Ionicons name="search" size={24} color="#ffffff" />
               <Text style={styles.actionButtonText}>RECHERCHER UN PATIENT</Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* Créer Fiche Médicale */}
-          <View style={styles.ficheSection}>
-            <TouchableOpacity 
-              style={styles.ficheButton}
-              activeOpacity={0.8}
-            >
-              <View style={styles.ficheLeft}>
-                <View style={styles.ficheAvatar}>
-                  <Ionicons name="person-add" size={24} color="#9ca3af" />
-                </View>
-                <View>
-                  <Text style={styles.ficheTitle}>CRÉER UNE FICHE MÉDICALE</Text>
-                  <Text style={styles.ficheSubtitle}>Sastore 12</Text>
-                </View>
-              </View>
-              <View style={styles.ficheRight}>
-                <Text style={styles.ficheTatuex}>Tatuex 6 1</Text>
-                <Text style={styles.ficheChambre}>2</Text>
-              </View>
             </TouchableOpacity>
           </View>
         </ScrollView>
@@ -155,19 +210,10 @@ export default function HopitalDashboard() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: '#1e3a8a',
-  },
-  container: {
-    flex: 1,
-  },
-  scrollView: {
-    flex: 1,
-  },
-  scrollContent: {
-    paddingBottom: 40,
-  },
+  safeArea: { flex: 1, backgroundColor: '#1e3a8a' },
+  container: { flex: 1 },
+  scrollView: { flex: 1 },
+  scrollContent: { paddingBottom: 40 },
   header: {
     alignItems: 'center',
     paddingTop: 20,
@@ -179,9 +225,7 @@ const styles = StyleSheet.create({
     top: 24,
     padding: 8,
   },
-  logoContainer: {
-    marginBottom: 12,
-  },
+  logoContainer: { marginBottom: 12 },
   logo: {
     width: 64,
     height: 64,
@@ -190,12 +234,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  cross: {
-    width: 32,
-    height: 32,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
+  cross: { width: 32, height: 32, justifyContent: 'center', alignItems: 'center' },
   crossHorizontal: {
     position: 'absolute',
     width: 24,
@@ -222,6 +261,24 @@ const styles = StyleSheet.create({
     marginTop: 12,
     opacity: 0.9,
   },
+  loadingContainer: { alignItems: 'center', paddingVertical: 40 },
+  loadingText: { color: '#ffffff', marginTop: 12, fontSize: 14 },
+  errorContainer: {
+    marginHorizontal: 16,
+    backgroundColor: 'rgba(220,38,38,0.2)',
+    borderRadius: 12,
+    padding: 20,
+    alignItems: 'center',
+    marginBottom: 20,
+  },
+  errorText: { color: '#ffffff', fontSize: 14, textAlign: 'center', marginBottom: 12 },
+  retryButton: {
+    backgroundColor: '#ffffff',
+    paddingHorizontal: 20,
+    paddingVertical: 8,
+    borderRadius: 8,
+  },
+  retryText: { color: '#1e3a8a', fontWeight: '600', fontSize: 14 },
   statsContainer: {
     flexDirection: 'row',
     paddingHorizontal: 16,
@@ -248,21 +305,21 @@ const styles = StyleSheet.create({
     color: '#1f2937',
     marginBottom: 8,
   },
-  statStatus: {
-    fontSize: 14,
-    color: '#10b981',
-    fontWeight: '500',
-  },
-  section: {
-    paddingHorizontal: 16,
-    marginBottom: 24,
-  },
+  statNumberAlert: { color: '#dc2626' },
+  statStatus: { fontSize: 14, color: '#10b981', fontWeight: '500' },
+  section: { paddingHorizontal: 16, marginBottom: 24 },
   sectionTitle: {
     fontSize: 16,
     fontWeight: 'bold',
     color: '#1f2937',
     marginBottom: 16,
     paddingHorizontal: 4,
+  },
+  emptyText: {
+    color: '#ffffff',
+    opacity: 0.7,
+    textAlign: 'center',
+    paddingVertical: 16,
   },
   patientCard: {
     backgroundColor: '#ffffff',
@@ -273,11 +330,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 12,
   },
-  patientLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flex: 1,
-  },
+  patientLeft: { flexDirection: 'row', alignItems: 'center', flex: 1 },
   avatar: {
     width: 48,
     height: 48,
@@ -287,37 +340,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginRight: 12,
   },
-  patientInfo: {
-    flex: 1,
-  },
+  patientInfo: { flex: 1 },
   patientName: {
     fontSize: 16,
     fontWeight: '600',
     color: '#1f2937',
     marginBottom: 4,
   },
-  patientService: {
-    fontSize: 14,
-    color: '#6b7280',
-  },
-  patientRight: {
-    alignItems: 'flex-end',
-  },
-  patientTatuex: {
-    fontSize: 14,
-    color: '#10b981',
-    fontWeight: '600',
-    marginBottom: 2,
-  },
-  patientChambre: {
-    fontSize: 14,
-    color: '#6b7280',
-  },
-  actionsContainer: {
-    paddingHorizontal: 16,
-    gap: 12,
-    marginBottom: 24,
-  },
+  patientService: { fontSize: 14, color: '#6b7280' },
+  patientRight: { alignItems: 'flex-end', flexDirection: 'row', gap: 4 },
+  patientDate: { fontSize: 13, color: '#6b7280' },
+  actionsContainer: { paddingHorizontal: 16, gap: 12, marginBottom: 24 },
   actionButton: {
     backgroundColor: '#10b981',
     borderRadius: 28,
@@ -333,53 +366,5 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     marginLeft: 12,
     letterSpacing: 0.5,
-  },
-  ficheSection: {
-    paddingHorizontal: 16,
-  },
-  ficheButton: {
-    backgroundColor: '#ffffff',
-    borderRadius: 12,
-    padding: 16,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  ficheLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flex: 1,
-  },
-  ficheAvatar: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: '#e5e7eb',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 12,
-  },
-  ficheTitle: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#1f2937',
-    marginBottom: 4,
-  },
-  ficheSubtitle: {
-    fontSize: 14,
-    color: '#6b7280',
-  },
-  ficheRight: {
-    alignItems: 'flex-end',
-  },
-  ficheTatuex: {
-    fontSize: 14,
-    color: '#10b981',
-    fontWeight: '600',
-    marginBottom: 2,
-  },
-  ficheChambre: {
-    fontSize: 14,
-    color: '#6b7280',
   },
 });

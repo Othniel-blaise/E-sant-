@@ -198,14 +198,14 @@ export default function HomeScreen() {
               <Text style={styles.actionText}>Mes consultations</Text>
             </TouchableOpacity>
 
-            <TouchableOpacity style={styles.actionButton}>
+            <TouchableOpacity style={styles.actionButton} onPress={() => router.push('/ordonnances')}>
               <View style={[styles.actionIcon, { backgroundColor: '#FFE8E8' }]}>
                 <Ionicons name="medkit-outline" size={28} color="#FF6B6B" />
               </View>
               <Text style={styles.actionText}>Mes ordonnances</Text>
             </TouchableOpacity>
 
-            <TouchableOpacity style={styles.actionButton} onPress={() => router.push('/Home_Login')}>
+            <TouchableOpacity style={styles.actionButton} onPress={() => router.push('/carnet')}>
               <View style={[styles.actionIcon, { backgroundColor: '#E8F8F5' }]}>
                 <Ionicons name="qr-code" size={28} color="#17A2B8" />
               </View>

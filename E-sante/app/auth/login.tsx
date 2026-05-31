@@ -14,7 +14,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { authAPI } from '../../services/api';
 
 export default function LoginScreen() {
   const router = useRouter();
@@ -37,22 +37,7 @@ export default function LoginScreen() {
 
     try {
       setLoading(true);
-      const response = await fetch('http://192.168.1.23:3000/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: email.toLowerCase().trim(),
-          password: password,
-        }),
-      });
-
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || 'Erreur de connexion');
-
-      await AsyncStorage.setItem('token', data.token);
-      await AsyncStorage.setItem('user', JSON.stringify(data.user));
-
-      console.log('✅ Connexion réussie:', data.user);
+      await authAPI.login(email.toLowerCase().trim(), password);
       router.replace('/home');
     } catch (err: any) {
   console.error('❌ Erreur de connexion:', err);

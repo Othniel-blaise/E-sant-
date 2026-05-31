@@ -7,13 +7,12 @@ import {
   TouchableOpacity,
   StatusBar,
   SafeAreaView,
-  Modal,
-  TextInput,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { request } from '../services/api';
 import { getToken } from '../services/session';
+import SpecialtyConsultationModal, { type ConsultationFormData } from '../components/SpecialtyConsultationModal';
 
 type Patient = {
   patient_id: number;
@@ -57,70 +56,45 @@ type Ordonnance = {
   statut: string;
 };
 
-type PreConsultation = {
+type Allergie = {
   id: number;
-  patient_id: number;
-  taille_cm?: number | null;
-  poids_kg?: number | null;
-  temperature_c?: number | null;
-  tension_systolique?: number | null;
-  tension_diastolique?: number | null;
-  frequence_cardiaque?: number | null;
-  saturation_o2?: number | null;
-  glycemie?: number | null;
-  frequence_respiratoire?: number | null;
-  note?: string | null;
-  autres_champs?: Record<string, string> | null;
-  created_at?: string;
+  allergene: string;
+  type_allergie: string | null;
+  gravite: 'Legere' | 'Moderee' | 'Severe' | 'Critique' | null;
+  symptomes: string | null;
+  traitement: string | null;
 };
 
-type CustomField = {
-  id: string;
-  label: string;
-  value: string;
-};
-
-const PRE_CONSULT_INITIAL_FORM = {
-  taille: '',
-  poids: '',
-  temperature: '',
-  tensionSystolique: '',
-  tensionDiastolique: '',
-  frequenceCardiaque: '',
-  saturationOxygene: '',
-  glycemie: '',
-  frequenceRespiratoire: '',
-  note: '',
-};
-
-type PreConsultFormState = typeof PRE_CONSULT_INITIAL_FORM;
+// Couleur selon la gravité de l'allergie
+function graviteStyle(gravite: string | null) {
+  switch (gravite) {
+    case 'Critique': return { backgroundColor: '#7f1d1d' };
+    case 'Severe':   return { backgroundColor: '#b91c1c' };
+    case 'Moderee':  return { backgroundColor: '#d97706' };
+    default:         return { backgroundColor: '#6b7280' };
+  }
+}
 
 export default function DossierPatient() {
   const router = useRouter();
-  const { patientId } = useLocalSearchParams<{ patientId?: string }>();
+  const { patientId, openConsult } = useLocalSearchParams<{ patientId?: string; openConsult?: string }>();
   const [patient, setPatient] = useState<Patient | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [consultations, setConsultations] = useState<Consultation[]>([]);
   const [donneesMedicales, setDonneesMedicales] = useState<DonneesMedicales | null>(null);
   const [ordonnances, setOrdonnances] = useState<Ordonnance[]>([]);
+  const [allergies, setAllergies] = useState<Allergie[]>([]);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [isCreatingConsult, setIsCreatingConsult] = useState<boolean>(false);
   const [showConsultModal, setShowConsultModal] = useState<boolean>(false);
-  const [motif, setMotif] = useState<string>('Consultation');
-  const [specialite, setSpecialite] = useState<string>('');
-  const [hopital, setHopital] = useState<string>('');
-  const [dateConsultation, setDateConsultation] = useState<string>(new Date().toISOString().slice(0, 16)); // yyyy-mm-ddThh:mm
-  const [observation, setObservation] = useState<string>('');
-  const [latestPreConsult, setLatestPreConsult] = useState<PreConsultation | null>(null);
-  const [showPreConsultModal, setShowPreConsultModal] = useState<boolean>(false);
-  const [preConsultForm, setPreConsultForm] = useState<PreConsultFormState>({ ...PRE_CONSULT_INITIAL_FORM });
-  const [customFields, setCustomFields] = useState<CustomField[]>([]);
-  const [isSavingPreConsult, setIsSavingPreConsult] = useState<boolean>(false);
 
-  const handleBack = () => {
-    router.back();
-  };
+  const handleBack = () => router.back();
+
+  // Ouvre le modal consultation si on arrive depuis le scanner avec openConsult=1
+  useEffect(() => {
+    if (openConsult === '1') setShowConsultModal(true);
+  }, [openConsult]);
 
   const load = async () => {
     try {
@@ -143,6 +117,8 @@ export default function DossierPatient() {
       setDonneesMedicales(medicalData);
       const ords = await request<Ordonnance[]>(`/api/hopital/patient/${patientId}/ordonnances`, 'GET', undefined, token);
       setOrdonnances(ords);
+      const allergData = await request<Allergie[]>(`/api/hopital/patient/${patientId}/allergies`, 'GET', undefined, token);
+      setAllergies(allergData);
     } catch (e: any) {
       setError(e?.message || 'Erreur chargement patient');
     } finally {
@@ -155,9 +131,7 @@ export default function DossierPatient() {
     load();
   }, [patientId]);
 
-  const handleEdit = () => {
-    console.log('Modifier le dossier');
-  };
+
 
   const handleActualiser = () => {
     setIsRefreshing(true);
@@ -172,29 +146,34 @@ export default function DossierPatient() {
     setShowConsultModal(true);
   };
   const handlePreConsultation = () => {
-    setShowPreConsultModal(true);
+    // P2 : pré-consultation infirmière — à implémenter
   };
 
-  const handleCreateConsultationConfirm = async () => {
+  const handleCreateConsultation = async (data: ConsultationFormData) => {
     if (!patientId) return;
     try {
       setIsCreatingConsult(true);
       const token = getToken();
-      if (!token) {
-        setError('Session expirée');
-        return;
-      }
+      if (!token) { setError('Session expirée'); return; }
+
       await request(`/api/hopital/consultations`, 'POST', {
-        patient_id: Number(patientId),
-        date_consultation: dateConsultation ? new Date(dateConsultation).toISOString() : new Date().toISOString(),
-        motif: motif || 'Consultation',
-        specialite: specialite || null,
-        hopital: hopital || null,
-        // observation: pas encore stockée côté backend
+        patient_id:         Number(patientId),
+        date_consultation:  data.dateConsultation
+          ? new Date(data.dateConsultation).toISOString()
+          : new Date().toISOString(),
+        motif:              data.motif || 'Consultation',
+        specialite:         data.specialite || null,
+        hopital:            data.hopital || null,
+        diagnostic:         data.diagnostic || null,
+        traitement:         data.traitement || null,
+        notes:              data.notes || null,
+        donnees_specifiques: Object.keys(data.donneesSpecifiques).length > 0
+          ? data.donneesSpecifiques
+          : null,
       }, token);
+
       await load();
       setShowConsultModal(false);
-      // Ouvrir l'écran des consultations après création
       router.push({ pathname: '/detail-consultations', params: { patientId } });
     } catch (e: any) {
       setError(e?.message || 'Erreur lors de la création de la consultation');
@@ -249,6 +228,31 @@ export default function DossierPatient() {
         {error && !loading && (
           <View style={[styles.patientCard, { alignItems: 'center' }]}>
             <Text style={{ color: '#b91c1c' }}>{error}</Text>
+          </View>
+        )}
+
+        {/* ══ ALERTE ALLERGIES ══ */}
+        {allergies.length > 0 && (
+          <View style={styles.allergyBanner}>
+            <View style={styles.allergyBannerHeader}>
+              <Ionicons name="warning" size={22} color="#ffffff" />
+              <Text style={styles.allergyBannerTitle}>
+                ⚠️ ALLERGIES CONNUES ({allergies.length})
+              </Text>
+            </View>
+            {allergies.map((a) => (
+              <View key={a.id} style={styles.allergyItem}>
+                <View style={[styles.graviteBadge, graviteStyle(a.gravite)]}>
+                  <Text style={styles.graviteText}>{a.gravite ?? '?'}</Text>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.allergyName}>{a.allergene}</Text>
+                  {a.symptomes ? (
+                    <Text style={styles.allergyDetail}>→ {a.symptomes}</Text>
+                  ) : null}
+                </View>
+              </View>
+            ))}
           </View>
         )}
 
@@ -503,167 +507,12 @@ export default function DossierPatient() {
           </TouchableOpacity>
         </View>
       </ScrollView>
-      {/* Modal - Aperçu/Formulaire Consultation */}
-      <Modal
-        animationType="slide"
-        transparent={true}
+      <SpecialtyConsultationModal
         visible={showConsultModal}
-        onRequestClose={() => setShowConsultModal(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Nouvelle consultation</Text>
-            </View>
-            <View style={styles.modalBody}>
-              <Text style={styles.inputLabel}>Motif</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="Ex: Fièvre, contrôle, ..."
-                value={motif}
-                onChangeText={setMotif}
-                placeholderTextColor="#9ca3af"
-              />
-
-              <Text style={styles.inputLabel}>Spécialité</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="Ex: Généraliste, Pédiatrie, ..."
-                value={specialite}
-                onChangeText={setSpecialite}
-                placeholderTextColor="#9ca3af"
-              />
-
-              <Text style={styles.inputLabel}>Hôpital / Cabinet</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="Lieu de consultation"
-                value={hopital}
-                onChangeText={setHopital}
-                placeholderTextColor="#9ca3af"
-              />
-
-              <Text style={styles.inputLabel}>Date & heure (YYYY-MM-DDTHH:MM)</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="2025-11-16T14:30"
-                value={dateConsultation}
-                onChangeText={setDateConsultation}
-                placeholderTextColor="#9ca3af"
-              />
-
-              <Text style={styles.inputLabel}>Observation (optionnel)</Text>
-              <TextInput
-                style={[styles.input, { height: 88 }]}
-                placeholder="Notes libres"
-                value={observation}
-                onChangeText={setObservation}
-                placeholderTextColor="#9ca3af"
-                multiline
-              />
-
-              <View style={styles.modalActions}>
-                <TouchableOpacity
-                  style={[styles.modalButton, styles.modalCancel]}
-                  onPress={() => setShowConsultModal(false)}
-                  disabled={isCreatingConsult}
-                >
-                  <Text style={styles.modalCancelText}>Annuler</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.modalButton, styles.modalConfirm]}
-                  onPress={handleCreateConsultationConfirm}
-                  disabled={isCreatingConsult}
-                >
-                  <Text style={styles.modalConfirmText}>
-                    {isCreatingConsult ? 'Enregistrement...' : 'Enregistrer'}
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-          </View>
-        </View>
-      </Modal>
-      <Modal
-        animationType="slide"
-        transparent={true}
-        visible={showConsultModal}
-        onRequestClose={() => setShowConsultModal(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Nouvelle consultation</Text>
-            </View>
-            <View style={styles.modalBody}>
-              <Text style={styles.inputLabel}>Motif</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="Ex: Fièvre, contrôle, ..."
-                value={motif}
-                onChangeText={setMotif}
-                placeholderTextColor="#9ca3af"
-              />
-
-              <Text style={styles.inputLabel}>Spécialité</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="Ex: Généraliste, Pédiatrie, ..."
-                value={specialite}
-                onChangeText={setSpecialite}
-                placeholderTextColor="#9ca3af"
-              />
-
-              <Text style={styles.inputLabel}>Hôpital / Cabinet</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="Lieu de consultation"
-                value={hopital}
-                onChangeText={setHopital}
-                placeholderTextColor="#9ca3af"
-              />
-
-              <Text style={styles.inputLabel}>Date & heure (YYYY-MM-DDTHH:MM)</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="2025-11-16T14:30"
-                value={dateConsultation}
-                onChangeText={setDateConsultation}
-                placeholderTextColor="#9ca3af"
-              />
-
-              <Text style={styles.inputLabel}>Observation (optionnel)</Text>
-              <TextInput
-                style={[styles.input, { height: 88 }]}
-                placeholder="Notes libres"
-                value={observation}
-                onChangeText={setObservation}
-                placeholderTextColor="#9ca3af"
-                multiline
-              />
-
-              <View style={styles.modalActions}>
-                <TouchableOpacity
-                  style={[styles.modalButton, styles.modalCancel]}
-                  onPress={() => setShowConsultModal(false)}
-                  disabled={isCreatingConsult}
-                >
-                  <Text style={styles.modalCancelText}>Annuler</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.modalButton, styles.modalConfirm]}
-                  onPress={handleCreateConsultationConfirm}
-                  disabled={isCreatingConsult}
-                >
-                  <Text style={styles.modalConfirmText}>
-                    {isCreatingConsult ? 'Enregistrement...' : 'Enregistrer'}
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-          </View>
-        </View>
-      </Modal>
+        onClose={() => setShowConsultModal(false)}
+        onSubmit={handleCreateConsultation}
+        isLoading={isCreatingConsult}
+      />
     </SafeAreaView>
   );
 }
@@ -1036,5 +885,59 @@ const styles = StyleSheet.create({
     color: '#ffffff',
     fontSize: 14,
     fontWeight: '700',
+  },
+  // ── Bandeau allergies ─────────────────────────────────────────────────────
+  allergyBanner: {
+    backgroundColor: '#7f1d1d',
+    borderRadius: 12,
+    padding: 16,
+    marginBottom: 20,
+    borderLeftWidth: 5,
+    borderLeftColor: '#fca5a5',
+  },
+  allergyBannerHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 12,
+    gap: 8,
+  },
+  allergyBannerTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#ffffff',
+    letterSpacing: 0.5,
+  },
+  allergyItem: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    marginBottom: 8,
+    backgroundColor: 'rgba(0,0,0,0.2)',
+    borderRadius: 8,
+    padding: 10,
+  },
+  graviteBadge: {
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    minWidth: 70,
+    alignItems: 'center',
+  },
+  graviteText: {
+    color: '#ffffff',
+    fontSize: 11,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+  },
+  allergyName: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#ffffff',
+    marginBottom: 2,
+  },
+  allergyDetail: {
+    fontSize: 13,
+    color: '#fca5a5',
+    fontStyle: 'italic',
   },
 });

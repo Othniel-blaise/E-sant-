@@ -1,7 +1,7 @@
 // Script de debug pour tester les updates
 const fetch = require('node-fetch');
 
-const API_URL = ' http://192.168.79.128:3000/api';
+const API_URL = '  http://192.168.1.11:3000/api';
 
 async function testUpdate() {
   try {
